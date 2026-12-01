@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="manifest" href="./manifest.webmanifest"><link rel="icon" href="./icon-192.png"><meta name="theme-color" content="#101718"><title>Caderno de vistos</title>
+<style>
+:root{color-scheme:dark;--bg:#070a0b;--panel:#101718;--field:#192222;--line:#344342;--ink:#edf5f1;--muted:#adc0b9;--accent:#87e0b5;--on:#073522}
+:root.light{color-scheme:light;--bg:#f1f5f1;--panel:#fff;--field:#edf3ef;--line:#c1d0c7;--ink:#18302a;--muted:#50665c;--accent:#176945;--on:white}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 "Segoe UI",Arial,sans-serif}main{max-width:980px;margin:auto;padding:24px 18px 60px}header,.row,.actions,nav{display:flex;align-items:center;gap:10px;flex-wrap:wrap}header{justify-content:space-between;padding-bottom:18px;border-bottom:1px solid var(--line)}.brand{font-size:20px;font-weight:700}.logo{display:inline-grid;place-items:center;border:2px solid var(--accent);color:var(--accent);border-radius:8px;width:32px;height:32px;margin-right:8px}h1{font-size:clamp(27px,5vw,40px);line-height:1.1;letter-spacing:-.04em;margin:0}h2{font-size:21px;margin:0}p{color:var(--muted)}button,input,select,textarea{font:inherit;border-radius:9px;border:1px solid var(--line);background:var(--field);color:var(--ink);padding:9px 12px;max-width:100%}button{cursor:pointer;min-height:42px}button:hover{border-color:var(--accent)}button:focus-visible,:is(input,select,textarea):focus-visible{outline:3px solid var(--accent);outline-offset:2px}.primary,[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:650}section,.card,dialog{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px;margin-top:16px}.filters{display:grid;grid-template-columns:2fr 2fr 1fr;gap:12px}label{display:grid;gap:4px;font-size:14px;color:var(--muted)}nav{margin:20px 0 8px;gap:5px}nav button{background:none;border-color:transparent}.row{justify-content:space-between}.item{padding:13px 0;border-top:1px solid var(--line);margin-top:8px}.name{overflow-wrap:anywhere;font-weight:600}.muted,small{color:var(--muted)}.hero{margin:26px 0 18px}.hero small{display:block;margin-bottom:5px}.actions{margin-top:16px}.choices{display:flex;gap:4px}.choices button{padding:8px}.choices [data-value=f][aria-pressed=true]{background:#ffce86;color:#382300}.choices [data-value=n][aria-pressed=true]{background:var(--line);color:var(--ink)}dialog{margin:auto;width:min(94vw,660px);max-height:90dvh;color:var(--ink)}dialog::backdrop{background:#000a}dialog h2{margin-bottom:14px}dialog label{margin:8px 0}dialog .actions{justify-content:flex-end}textarea{min-height:95px}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:12px 5px;border-bottom:1px solid var(--line)}th{color:var(--muted);font-size:13px}td:last-child{color:var(--accent);font-weight:bold}.scroll{overflow:auto}.empty{padding:18px 0}.formgrid{display:flex;gap:12px;flex-wrap:wrap}.hint{font-size:14px}.savebar{position:sticky;bottom:-20px;background:var(--panel);padding:10px 0}.warn{color:#edaa68}#msg{position:fixed;bottom:12px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);border-radius:12px;padding:10px 16px;z-index:4}#msg:empty{display:none}@media(max-width:650px){main{padding:16px 12px 44px}.filters{grid-template-columns:1fr 1fr}section,dialog{padding:15px}header button{font-size:14px}.choices{flex-wrap:wrap}.item .choices button{font-size:14px}td,th{font-size:14px}nav button{padding:8px}.savebar{bottom:-15px}}
+</style><main><header><div class="brand"><span class="logo">✓</span>Caderno de vistos</div><div class="row"><button id="theme"></button><button id="backup">Backup</button></div></header><div id="app"></div></main><dialog id="modal"></dialog><div role="status" id="msg"></div><input type="file" id="restore" accept=".json,application/json" hidden>
+<script>
+'use strict';
+const $=s=>document.querySelector(s),app=$('#app'),modal=$('#modal'),key='caderno.vistos.1';
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const id=()=>crypto.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2);
+const today=()=>{const d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+const dateBR=s=>s.split('-').reverse().join('/');
+let db={version:1,schools:[]},raw=null,locked=false,schoolId='',classId='',term=1,tab='Registros',draft=false,timer;
+function valid(d){
+ const list=(a,fn)=>Array.isArray(a)&&a.every(x=>x&&typeof x.id==='string'&&/^[\w-]+$/.test(x.id)&&fn(x))&&new Set(a.map(x=>x.id)).size===a.length;
+ const named=x=>typeof x.name==='string'&&x.name.trim().length>0,day=x=>typeof x==='string'&&/^\d{4}-\d\d-\d\d$/.test(x);
+ return d?.version===1&&list(d.schools,s=>named(s)&&list(s.classes,c=>named(c)&&list(c.students,p=>named(p)&&day(p.start)&&(!p.end||day(p.end)))&&list(c.lessons,l=>day(l.date)&&/^\d\d:\d\d$/.test(l.time)&&[1,2,3,4].includes(l.term)&&l.marks&&typeof l.marks==='object'&&!Array.isArray(l.marks)&&Object.entries(l.marks).every(([k,v])=>c.students.some(p=>p.id===k)&&['v','n','f'].includes(v)))));}
+try{raw=localStorage.getItem(key);if(raw!==null){db=JSON.parse(raw);if(!valid(db))throw Error()}}catch{db={version:1,schools:[]};locked=true}
+function notice(s){$('#msg').textContent=s;clearTimeout(timer);timer=setTimeout(()=>$('#msg').textContent='',3500)}
+function commit(change,recover=false){try{if(locked&&!recover)throw Error('Restaure um backup para continuar.');if(localStorage.getItem(key)!==raw)throw Error('Os dados mudaram em outra aba. Reabra o app antes de salvar.');const next=structuredClone(db);change(next);const data=JSON.stringify(next);localStorage.setItem(key,data);raw=data;db=next;locked=false;return true}catch(e){alert('Não foi possível salvar. '+e.message);return false}}
+function theme(light){document.documentElement.classList.toggle('light',light);$('#theme').textContent=light?'☾ Modo escuro':'☼ Modo claro'}
+try{theme(localStorage.getItem(key+'.tema')==='claro');const prefs=JSON.parse(localStorage.getItem(key+'.filtros')||'{}');schoolId=prefs.school||'';classId=prefs.group||'';term=prefs.term||term}catch{theme(false)}
+$('#theme').onclick=()=>{const light=!document.documentElement.classList.contains('light');theme(light);try{localStorage.setItem(key+'.tema',light?'claro':'escuro')}catch{}};
+const school=(d=db)=>d.schools.find(x=>x.id===schoolId),group=(d=db)=>school(d)?.classes.find(x=>x.id===classId);
+const collator=new Intl.Collator('pt-BR',{sensitivity:'base',numeric:true});
+const sorted=a=>a.slice().sort((x,y)=>collator.compare(x.name.trim(),y.name.trim()));
+const option=(v,t,a)=>'<option value="'+esc(v)+'" '+(v==a?'selected':'')+'>'+esc(t)+'</option>';
+const btn=(t,a,primary=false)=>'<button type="button" data-action="'+a+'" class="'+(primary?'primary':'')+'">'+t+'</button>';
+function dialog(title,body){draft=false;modal.innerHTML='<h2>'+title+'</h2>'+body;if(!modal.open)modal.showModal()}
+function close(){draft=false;modal.close()}
+function cancel(){if(!draft||confirm('Descartar as alterações desta aula?'))close()}
+modal.oncancel=e=>{e.preventDefault();cancel()};
+window.onbeforeunload=e=>{if(draft){e.preventDefault();e.returnValue=''}};
+function render(){
+ if(!school())schoolId=db.schools[0]?.id||'';if(!group())classId=school()?.classes[0]?.id||'';
+ const year=new Date().getFullYear(),s=school(),c=group(),lessons=(c?.lessons||[]).filter(l=>+l.date.slice(0,4)===+year&&l.term==term).sort((a,b)=>(b.date+b.time).localeCompare(a.date+a.time));
+ try{localStorage.setItem(key+'.filtros',JSON.stringify({school:schoolId,group:classId,term}))}catch{}
+ if(locked){app.innerHTML='<section>Os dados locais não puderam ser lidos. Use Backup para restaurar uma cópia.</section>';return}
+ app.innerHTML='<div class="hero"><small>'+esc(s?.name||'Escolas e turmas')+'</small><h1>'+esc(c?.name||'Meu caderno')+'</h1></div>';
+ if(!s){app.innerHTML+='<section><h2>Cadastre sua primeira escola</h2><p>Depois, adicione as turmas e os alunos para começar a registrar os vistos.</p>'+btn('Adicionar escola','school',true)+'</section>';return}
+ app.innerHTML+='<section class="filters"><label>Escola<select id="schoolSel">'+sorted(db.schools).map(x=>option(x.id,x.name,schoolId)).join('')+'</select></label><label>Turma<select id="groupSel">'+(s.classes.length?sorted(s.classes).map(x=>option(x.id,x.name,classId)).join(''):'<option>Sem turmas</option>')+'</select></label><label>Bimestre<select id="term">'+[1,2,3,4].map(i=>option(i,i+'º bimestre',term)).join('')+'</select></label></section><nav>'+['Registros','Notas','Cadastros'].map(t=>'<button data-tab="'+t+'" aria-pressed="'+(tab===t)+'">'+t+'</button>').join('')+'</nav>';
+ let body='';
+ if(tab==='Cadastros'||!c){body='<div class="row"><h2>Escolas e turmas</h2><div class="row">'+btn('Adicionar escola','school')+btn('Adicionar turma','group',!c)+'</div></div>';
+ for(const [kind,label,item] of [['school','Escola',s],['group','Turma',c]]){
+   if(item)body+='<div class="row item"><div><small>'+label+'</small><div class="name">'+esc(item.name)+'</div></div><div class="row">'+btn('Renomear '+label.toLowerCase(),'rename:'+kind)+btn('Excluir '+label.toLowerCase(),'delete:'+kind)+'</div></div>';
+ }
+ if(c)body+='<div class="row item"><h2>Alunos da turma</h2>'+btn('Adicionar alunos','students',true)+'</div>'+sorted(c.students).map(p=>'<div class="row item"><div><span class="name">'+esc(p.name)+'</span><br><small>Entrada em '+dateBR(p.start)+(p.end?' · Saiu em '+dateBR(p.end):'')+'</small></div>'+(!p.end?btn('Registrar saída','end:'+p.id):'')+'</div>').join('');
+ }else if(tab==='Registros'){body='<div class="row"><h2>Aulas com visto</h2>'+btn('＋ Nova aula','new',true)+'</div>'+(lessons.length?lessons.map(l=>'<div class="item row"><div><strong>'+dateBR(l.date)+' · '+esc(l.time)+'</strong><br><small>'+['v','n','f'].map((v,i)=>Object.values(l.marks).filter(m=>m===v).length+' '+['com visto','sem visto','com falta'][i]).join(' · ')+'</small></div>'+btn('Abrir aula','edit:'+l.id)+'</div>').join(''):'<p class="empty">Nenhuma aula registrada neste bimestre.</p>');}
+ else{body='<h2>Notas do bimestre</h2><p>'+lessons.length+' aula(s) com registro. Cada falta é descontada dos vistos possíveis.</p><div class="scroll"><table><thead><tr><th>Aluno</th><th>Vistos</th><th>Possíveis</th><th>Faltas</th><th>Nota</th></tr></thead><tbody>'+sorted(c.students).filter(p=>lessons.some(l=>p.id in l.marks)||(!p.end||+p.end.slice(0,4)>=year)&&+p.start.slice(0,4)<=year).map(p=>{const g=grade(lessons,p.id);return '<tr><td>'+esc(p.name)+'</td><td>'+g.v+'</td><td>'+g.possible+'</td><td>'+g.f+'</td><td>'+(g.score===null?'—':g.score.toLocaleString('pt-BR',{maximumFractionDigits:2}))+'</td></tr>'}).join('')+'</tbody></table></div><p class="hint">— indica que o aluno ainda não teve atividade que conte para a nota.</p>'}
+ app.innerHTML+='<section>'+body+'</section>'}
+function grade(lessons,p){const marks=lessons.map(l=>l.marks[p]),v=marks.filter(x=>x==='v').length,f=marks.filter(x=>x==='f').length,possible=v+marks.filter(x=>x==='n').length;return {v,f,possible,score:possible?10*v/possible:null}}
+app.onchange=e=>{switch(e.target.id){case 'schoolSel':schoolId=e.target.value;classId='';break;case 'groupSel':classId=e.target.value;break;case 'term':term=+e.target.value;break;default:return}render()};
+const footer=t=>'<div class="actions">'+btn('Cancelar','cancel')+'<button class="primary">'+t+'</button></div>';
+function form(title,fields,save){dialog(title,'<form>'+fields+footer('Salvar')+'</form>');modal.querySelector('form').onsubmit=e=>{e.preventDefault();if(save(new FormData(e.target))){close();render()}}}
+function eligible(p,date){return p.start<=date&&(!p.end||date<p.end)}
+function editLesson(old){
+ const c=group();if(!c.students.length){addStudents();return}
+ let date=old?.date||today(),time=old?.time||new Date().toTimeString().slice(0,5),marks={...old?.marks};
+ dialog(old?'Editar aula':'Nova aula','<form><div class="formgrid"><label>Data<input name="date" type="date" required></label><label>Horário<input name="time" type="time" required></label><label>Bimestre<select name="term">'+[1,2,3,4].map(i=>option(i,i+'º',old?.term||term)).join('')+'</select></label></div><p class="hint">Marque os vistos e as faltas. Os demais alunos ficam sem visto.</p><div id="roster"></div><div class="savebar">'+footer('Salvar aula')+'</div></form>');
+ const f=modal.querySelector('form');f.elements.date.min=today().slice(0,4)+'-01-01';f.elements.date.max=today().slice(0,4)+'-12-31';f.elements.date.value=date;f.elements.time.value=time;
+ function roster(){date=f.elements.date.value;const students=sorted(c.students).filter(p=>old&&date===old.date?p.id in old.marks:eligible(p,date));const next={};for(const p of students)next[p.id]=marks[p.id]||'n';marks=next;$('#roster').innerHTML=students.map(p=>'<div class="item row"><span class="name">'+esc(p.name)+'</span><div class="choices" role="group" aria-label="'+esc(p.name)+'">'+['v','n','f'].map((v,i)=>'<button type="button" data-student="'+p.id+'" data-value="'+v+'" aria-pressed="'+(marks[p.id]===v)+'">'+['✓ Visto','Sem visto','Falta'][i]+'</button>').join('')+'</div></div>').join('')||'<p>Nenhum aluno matriculado nesta data. Confira a data da aula e a entrada dos alunos.</p>'}
+ roster();f.oninput=()=>draft=true;f.elements.date.onchange=roster;$('#roster').onclick=e=>{const b=e.target.closest('[data-student]');if(!b)return;marks[b.dataset.student]=b.dataset.value;draft=true;for(const other of b.parentNode.children)other.setAttribute('aria-pressed',other===b)};
+ f.onsubmit=e=>{e.preventDefault();const l={id:old?.id||id(),date:f.elements.date.value,time:f.elements.time.value,term:+f.elements.term.value,marks};if(!Object.keys(marks).length)return alert('Inclua ao menos um aluno matriculado na data da aula.');if(c.lessons.some(x=>x.id!==l.id&&x.date===l.date&&x.time===l.time))return alert('Já existe uma aula nesse horário. Abra o registro existente.');if(commit(d=>{const a=group(d).lessons;if(old)a[a.findIndex(x=>x.id===old.id)]=l;else a.push(l)})){term=l.term;tab='Registros';close();render();notice('Aula salva')}}}
+function addStudents(){form('Adicionar alunos','<label>Nomes (um por linha)<textarea name="names" required></textarea></label><label>Data de entrada na turma<input name="start" type="date" value="'+today()+'" required></label><p class="hint">Para lançar aulas anteriores, informe a data em que os alunos entraram na turma.</p>',f=>{const names=f.get('names').split(/\r?\n/).map(x=>x.trim()).filter(Boolean);if(!names.length)return false;return commit(d=>group(d).students.push(...names.map(name=>({id:id(),name,start:f.get('start'),end:''}))))})}
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.tab){tab=b.dataset.tab;render();return}const [a,k]=(b.dataset.action||'').split(':');
+ if(a==='cancel')cancel();
+ if(a==='rename'||a==='delete'){
+   const isSchool=k==='school',label=isSchool?'escola':'turma',selected=isSchool?school:group,item=selected();
+   if(!item)return;
+   if(a==='rename'){
+     form('Renomear '+label,'<label>Nome da '+label+'<input name="name" maxlength="120" value="'+esc(item.name)+'" required></label>',f=>{
+       const name=f.get('name').trim();
+       if(!name){alert('Informe um nome.');return false}
+       return commit(d=>{selected(d).name=name})
+     });
+   }else{
+     const scope=isSchool?'Todas as turmas, alunos e aulas desta escola serão apagados.':'Os alunos e as aulas desta turma serão apagados.';
+     dialog('Excluir '+label+'?','<p><strong>'+esc(item.name)+'</strong></p><p>'+scope+'</p><div class="actions">'+btn('Cancelar','cancel')+'<button type="button" id="confirmDelete">Excluir '+label+'</button></div>');
+     $('#confirmDelete').onclick=()=>{
+       if(commit(d=>{
+         const items=isSchool?d.schools:school(d).classes;
+         const index=items.findIndex(x=>x.id===item.id);
+         if(index>=0)items.splice(index,1)
+       })){close();render();notice(isSchool?'Escola excluída':'Turma excluída')}
+     }
+   }
+ }
+ if(a==='school'||a==='group'){const isSchool=a==='school';form(isSchool?'Adicionar escola':'Adicionar turma','<label>'+ (isSchool?'Nome da escola':'Nome da turma')+'<input name="name" maxlength="120" required></label>',f=>{const name=f.get('name').trim();if(!name)return false;const uid=id();if(!commit(d=>{if(isSchool)d.schools.push({id:uid,name,classes:[]});else school(d).classes.push({id:uid,name,students:[],lessons:[]})}))return false;if(isSchool){schoolId=uid;classId=''}else classId=uid;tab='Cadastros';return true})}
+ if(a==='students')addStudents();if(a==='new'||a==='edit')editLesson(group().lessons.find(l=>l.id===k));
+ if(a==='end'){const p=group().students.find(x=>x.id===k);form('Registrar saída','<p>'+esc(p.name)+'</p><label>Primeiro dia fora da turma<input type="date" name="end" value="'+today()+'" min="'+p.start+'" required></label><p class="hint">Os registros já salvos serão preservados.</p>',f=>commit(d=>group(d).students.find(x=>x.id===k).end=f.get('end')))}
+ if(a==='export'){const url=URL.createObjectURL(new Blob([JSON.stringify(db)],{type:'application/json'})),link=document.createElement('a');link.href=url;link.download='vistos-'+today()+'.json';link.click();setTimeout(()=>URL.revokeObjectURL(url),3000)}
+ if(a==='import')$('#restore').click()});
+$('#backup').onclick=()=>dialog('Backup','<p>Salve uma cópia das escolas, turmas, alunos e aulas para guardar ou levar a outro aparelho.</p><div class="actions">'+(!locked?btn('Exportar cópia','export',true):'')+btn('Restaurar cópia','import')+btn('Fechar','cancel')+'</div>');
+$('#restore').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;try{const data=JSON.parse(await file.text());if(!valid(data))throw Error();if(confirm('Substituir todos os registros deste aparelho pelo backup selecionado?')&&commit(d=>Object.assign(d,data),true)){close();render();notice('Backup restaurado')}}catch{alert('Arquivo inválido. Selecione um backup do Caderno de vistos.')}};
+render();
+if('serviceWorker' in navigator && /^https?:$/.test(location.protocol)){
+ navigator.serviceWorker.register('./sw.js').catch(()=>notice('O modo offline não ficou disponível. Reabra o app com internet.'));
+}
+</script></html>
+
